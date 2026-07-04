@@ -1,0 +1,22 @@
+# marketing-agent config
+# Copy to config.yaml and edit. Secrets support ${ENV_VAR} interpolation —
+# never put raw keys directly in this file.
+
+history_db: marketing_agent.db
+model: claude-sonnet-5
+posts_per_run: 3
+post_delay_seconds: 30   # gap between tweets in a batch, avoids rate-limit/spam flags
+
+business:
+  description: "We help indie developers ship AI features without needing an ML background — a drop-in SDK for common LLM patterns."
+  audience: "Solo developers and small startup teams building AI-powered products."
+  tone: "direct, technical, a little irreverent — not corporate marketing-speak"
+
+# Official Twitter/X API v2 credentials (OAuth 1.0a User Context) from a
+# Twitter Developer App — https://developer.twitter.com. NOT cookies/session
+# tokens; this uses the sanctioned API so it's safe to run and share.
+twitter:
+  api_key: "${TWITTER_API_KEY}"
+  api_secret: "${TWITTER_API_SECRET}"
+  access_token: "${TWITTER_ACCESS_TOKEN}"
+  access_token_secret: "${TWITTER_ACCESS_TOKEN_SECRET}"
