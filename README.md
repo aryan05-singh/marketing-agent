@@ -38,19 +38,23 @@ export ANTHROPIC_API_KEY="sk-ant-..."
 python agent.py --generate                 # dry run: generate + print, nothing posted
 python agent.py --generate --post           # generate and publish
 python agent.py --collect-metrics           # fetch engagement for posts old enough to have some
+python agent.py --collect-metrics --metrics-source syndication  # ...without API credentials (see below)
 python agent.py --top-posts                 # show best-performing posts so far
 ```
 
 ## Getting Twitter/X API credentials
 
-You need a [Twitter Developer](https://developer.twitter.com) app with OAuth 1.0a **User Context** access (read + write). The free tier supports posting and reading your own tweets' metrics. Put the four keys in `config.yaml` (supports `${ENV_VAR}` interpolation, same as [linux-guardian](https://github.com/aryan05-singh/linux-guardian) — don't put raw secrets directly in the file).
+You need a [Twitter Developer](https://developer.twitter.com) app with OAuth 1.0a **User Context** access (read + write). Put the four keys in `config.yaml` (supports `${ENV_VAR}` interpolation, same as [linux-guardian](https://github.com/aryan05-singh/linux-guardian) — don't put raw secrets directly in the file).
+
+**Note on the free tier:** X has tightened what the free API tier can actually do — some accounts get `402 Payment Required` on posting or `401 Unauthorized` reading their own tweet's metrics, even on a correctly configured app. Posting still needs the official API (there's no credential-free way to publish). But if metrics reads are blocked for your account, pass `--metrics-source syndication` — it pulls likes/replies from Twitter's public syndication CDN (the same endpoint embed widgets use), no credentials required. Trade-off: retweet count and impression count aren't exposed by that endpoint (reported as 0), only likes and replies — still enough to drive the feedback loop.
 
 ## Architecture
 
 | File | Role |
 |---|---|
 | `content_generator.py` | One Claude call per batch — generates distinct tweet drafts grounded in business context + past performance notes |
-| `twitter_client.py` | Thin Tweepy wrapper: post a tweet, fetch its public metrics |
+| `twitter_client.py` | Thin Tweepy wrapper: post a tweet, fetch its public metrics via the official API |
+| `syndication_metrics.py` | Credential-free fallback for metrics reads, via Twitter's public syndication CDN — likes/replies only |
 | `history.py` | SQLite: every post + its engagement metrics over time |
 | `feedback.py` | Turns top-performing posts into a plain-text summary fed into the next generation call |
 | `agent.py` | CLI orchestrator tying the above together |
@@ -62,7 +66,7 @@ You need a [Twitter Developer](https://developer.twitter.com) app with OAuth 1.0
 .venv/bin/python -m pytest -q
 ```
 
-13 tests, all using fake Anthropic/Tweepy clients (dependency injection via `sys.modules` and simple stub objects) — no real API key or network call needed to run the suite.
+16 tests, all using fake Anthropic/Tweepy/requests clients (dependency injection via `sys.modules` and simple stub objects) — no real API key or network call needed to run the suite.
 
 ## License
 

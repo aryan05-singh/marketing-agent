@@ -32,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from content_generator import generate_tweets  # noqa: E402
 from feedback import build_performance_notes  # noqa: E402
 from history import get_posts_without_metrics, get_top_posts, record_metrics, record_post  # noqa: E402
+from syndication_metrics import get_tweet_metrics as get_tweet_metrics_syndication  # noqa: E402
 from twitter_client import get_tweet_metrics, make_client, post_tweet  # noqa: E402
 
 _ENV_VAR_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
@@ -109,14 +110,21 @@ def cmd_generate(config: dict, db_path: Path, do_post: bool) -> None:
             break
 
 
-def cmd_collect_metrics(config: dict, db_path: Path, min_age_hours: float) -> None:
-    twitter_cfg = config["twitter"]
-    client = make_client(
-        api_key=twitter_cfg["api_key"],
-        api_secret=twitter_cfg["api_secret"],
-        access_token=twitter_cfg["access_token"],
-        access_token_secret=twitter_cfg["access_token_secret"],
-    )
+def cmd_collect_metrics(config: dict, db_path: Path, min_age_hours: float, metrics_source: str) -> None:
+    if metrics_source == "syndication":
+        # No credentials needed — public CDN endpoint. Use this when the
+        # official API is unavailable (free-tier lockout) or you'd rather
+        # skip developer-app setup. Retweets/impressions come back as 0.
+        fetch = get_tweet_metrics_syndication
+    else:
+        twitter_cfg = config["twitter"]
+        client = make_client(
+            api_key=twitter_cfg["api_key"],
+            api_secret=twitter_cfg["api_secret"],
+            access_token=twitter_cfg["access_token"],
+            access_token_secret=twitter_cfg["access_token_secret"],
+        )
+        fetch = lambda tweet_id: get_tweet_metrics(client, tweet_id)  # noqa: E731
 
     pending = get_posts_without_metrics(db_path, min_age_hours=min_age_hours)
     if not pending:
@@ -125,7 +133,7 @@ def cmd_collect_metrics(config: dict, db_path: Path, min_age_hours: float) -> No
 
     for post in pending:
         try:
-            metrics = get_tweet_metrics(client, post["tweet_id"])
+            metrics = fetch(post["tweet_id"])
             record_metrics(db_path, post["tweet_id"], metrics)
             print(f"{post['tweet_id']}: {metrics}")
         except Exception as e:
@@ -154,6 +162,19 @@ def main() -> None:
     parser.add_argument(
         "--min-age-hours", type=float, default=1.0, help="Minimum post age before collecting metrics"
     )
+    parser.add_argument(
+        "--metrics-source",
+        choices=["api", "syndication"],
+        default=None,
+        help=(
+            "Where --collect-metrics reads engagement from. 'api' (default) uses the "
+            "official Twitter/X API via your configured credentials. 'syndication' uses "
+            "the public syndication CDN instead — no credentials needed, but only likes "
+            "and replies are available (retweets/impressions report as 0). Use this if "
+            "your account's API tier can't read metrics (e.g. a 401/402 from the official "
+            "API). Overrides the 'metrics_source' config key if both are set."
+        ),
+    )
     parser.add_argument("--top-posts", action="store_true", help="Show best-performing posts so far")
     parser.add_argument("--limit", type=int, default=5, help="How many posts to show for --top-posts")
     args = parser.parse_args()
@@ -164,7 +185,8 @@ def main() -> None:
     if args.generate:
         cmd_generate(config, db_path, do_post=args.post)
     elif args.collect_metrics:
-        cmd_collect_metrics(config, db_path, min_age_hours=args.min_age_hours)
+        metrics_source = args.metrics_source or config.get("metrics_source", "api")
+        cmd_collect_metrics(config, db_path, min_age_hours=args.min_age_hours, metrics_source=metrics_source)
     elif args.top_posts:
         cmd_top_posts(db_path, limit=args.limit)
     else:
